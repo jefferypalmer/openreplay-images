@@ -19,16 +19,29 @@ jobs:
           echo "Latest upstream release: $LATEST"
           echo "tag=$LATEST" >> $GITHUB_OUTPUT
 
-      - name: Check if we already built this tag
+      - name: Clone release to get service versions
+        run: |
+          git clone --depth 1 --branch ${{ steps.upstream.outputs.tag }} \
+            https://github.com/openreplay/openreplay.git openreplay-src
+
+      - name: Get frontend version from Chart.yaml
+        id: version
+        run: |
+          # Extract the frontend appVersion - this is what we'll check on Docker Hub
+          FRONTEND_VERSION=$(grep -E "^appVersion:" openreplay-src/scripts/helmcharts/openreplay/charts/frontend/Chart.yaml | sed 's/appVersion:[[:space:]]*//' | tr -d '"' | tr -d "'")
+          echo "Frontend version for this release: $FRONTEND_VERSION"
+          echo "frontend_version=$FRONTEND_VERSION" >> $GITHUB_OUTPUT
+
+      - name: Check if we already built this release
         id: check
         run: |
-          TAG="${{ steps.upstream.outputs.tag }}"
-          # Check if image exists on Docker Hub
-          if docker manifest inspect ${{ secrets.DOCKERHUB_USERNAME }}/frontend:$TAG > /dev/null 2>&1; then
-            echo "Image already exists for $TAG"
+          VERSION="${{ steps.version.outputs.frontend_version }}"
+          # Check if frontend image exists on Docker Hub (as proxy for whole release)
+          if docker manifest inspect ${{ secrets.DOCKERHUB_USERNAME }}/frontend:$VERSION > /dev/null 2>&1; then
+            echo "Images already exist for release ${{ steps.upstream.outputs.tag }} (frontend:$VERSION)"
             echo "exists=true" >> $GITHUB_OUTPUT
           else
-            echo "Image does not exist for $TAG - will build"
+            echo "Images do not exist for release ${{ steps.upstream.outputs.tag }} (frontend:$VERSION) - will build"
             echo "exists=false" >> $GITHUB_OUTPUT
           fi
         env:

@@ -48,7 +48,7 @@ jobs:
           cd openreplay-src
           cp ../build-all.sh .
           chmod +x build-all.sh
+          # Versions are read from each service's Chart.yaml (appVersion field)
           DOCKER_REPO="${{ env.DOCKER_REPO }}" \
-          IMAGE_TAG="${{ steps.tag.outputs.tag }}" \
           PUSH_IMAGES="true" \
           ./build-all.sh

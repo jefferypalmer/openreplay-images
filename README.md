@@ -6,31 +6,30 @@ Pre-built Docker images for OpenReplay when official images are unavailable.
 
 - **Auto-build**: Checks upstream every 6 hours, auto-builds new releases
 - **Manual build**: Trigger any tag via Actions -> Build OpenReplay Images
+- **Per-service versioning**: Each service uses its correct version from `Chart.yaml` (not all services share the same version)
 
-## Available Images (18 total)
+## Per-Service Versioning
 
-All images are pushed to Docker Hub with naming: `jpgeek/<service>:<tag>`
+OpenReplay uses independent versioning for each service. For example, release `v1.24.0` might have:
 
-| Service | Pull Command |
-|---------|--------------|
-| frontend | `docker pull jpgeek/frontend:v1.24.0` |
-| chalice | `docker pull jpgeek/chalice:v1.24.0` |
-| alerts | `docker pull jpgeek/alerts:v1.24.0` |
-| assist | `docker pull jpgeek/assist:v1.24.0` |
-| assist-stats | `docker pull jpgeek/assist-stats:v1.24.0` |
-| sourcemapreader | `docker pull jpgeek/sourcemapreader:v1.24.0` |
-| api | `docker pull jpgeek/api:v1.24.0` |
-| assets | `docker pull jpgeek/assets:v1.24.0` |
-| canvases | `docker pull jpgeek/canvases:v1.24.0` |
-| db | `docker pull jpgeek/db:v1.24.0` |
-| ender | `docker pull jpgeek/ender:v1.24.0` |
-| heuristics | `docker pull jpgeek/heuristics:v1.24.0` |
-| http | `docker pull jpgeek/http:v1.24.0` |
-| images | `docker pull jpgeek/images:v1.24.0` |
-| integrations | `docker pull jpgeek/integrations:v1.24.0` |
-| sink | `docker pull jpgeek/sink:v1.24.0` |
-| spot | `docker pull jpgeek/spot:v1.24.0` |
-| storage | `docker pull jpgeek/storage:v1.24.0` |
+| Service | Actual Image Tag |
+|---------|------------------|
+| frontend | v1.24.6 |
+| chalice | v1.24.7 |
+| alerts | v1.24.3 |
+| api | v1.24.2 |
+| db | v1.24.1 |
+| others | v1.24.0 |
+
+The build script reads each service's version from its `Chart.yaml` file (`appVersion` field) and tags images accordingly.
+
+## Available Images (18 services)
+
+Images are pushed to Docker Hub as `jpgeek/<service>:<version>`
+
+Services built:
+- frontend, chalice, alerts, assist, assist-stats, sourcemapreader
+- api, assets, canvases, db, ender, heuristics, http, images, integrations, sink, spot, storage
 
 ## Usage with OpenReplay Helm Charts
 
@@ -44,14 +43,16 @@ In your OpenReplay `vars.yaml`, change the container registry setting:
 openReplayContainerRegistry: "docker.io/jpgeek"
 ```
 
-This single setting redirects all OpenReplay services to pull from Docker Hub.
+This single setting redirects all OpenReplay services to pull from Docker Hub. The Helm charts automatically use the correct per-service version tags.
 
 ## Manual Build
 
 1. Go to **Actions** -> **Build OpenReplay Images**
 2. Click **Run workflow**
-3. Enter the tag (e.g., `v1.24.0`)
+3. Enter the release tag (e.g., `v1.24.0`)
 4. Wait for build to complete
+
+The build will automatically read each service's version from the Chart.yaml files in that release.
 
 ## Setup
 

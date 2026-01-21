@@ -4,34 +4,58 @@ set -e
 # =============================================================================
 # OpenReplay Docker Image Build Script for CI/CD
 # =============================================================================
-# Builds all 17 required Docker images and pushes to registry.
+# Builds all required Docker images using per-service versions from Chart.yaml
+# and pushes to registry.
 #
 # Environment variables:
-#   IMAGE_TAG    - Docker image tag (required)
-#   DOCKER_REPO  - Docker registry repo prefix (required)
+#   DOCKER_REPO  - Docker registry repo prefix (required, e.g., "jpgeek")
 #   ARCH         - Target architecture (default: linux/amd64)
 #   PUSH_IMAGES  - Whether to push after build (default: true)
 # =============================================================================
 
-IMAGE_TAG="${IMAGE_TAG:?IMAGE_TAG is required}"
 DOCKER_REPO="${DOCKER_REPO:?DOCKER_REPO is required}"
 ARCH="${ARCH:-linux/amd64}"
 PUSH_IMAGES="${PUSH_IMAGES:-true}"
 
 # Assume we're running from the openreplay source root
 GIT_ROOT="$(pwd)"
+CHARTS_DIR="$GIT_ROOT/scripts/helmcharts/openreplay/charts"
 
 echo "=============================================="
-echo "Building OpenReplay $IMAGE_TAG"
+echo "Building OpenReplay Images"
 echo "Registry: $DOCKER_REPO"
 echo "Architecture: $ARCH"
 echo "Push after build: $PUSH_IMAGES"
 echo "=============================================="
 
-# Track build status
+# =============================================================================
+# Helper: Get AppVersion from Chart.yaml
+# =============================================================================
+get_app_version() {
+    local service=$1
+    local chart_file="$CHARTS_DIR/$service/Chart.yaml"
+
+    if [ -f "$chart_file" ]; then
+        # Extract appVersion from Chart.yaml (handles both quoted and unquoted)
+        local version=$(grep -E "^appVersion:" "$chart_file" | sed 's/appVersion:[[:space:]]*//' | tr -d '"' | tr -d "'")
+        if [ -n "$version" ]; then
+            echo "$version"
+            return 0
+        fi
+    fi
+
+    echo "ERROR: Could not find appVersion for $service in $chart_file" >&2
+    return 1
+}
+
+# Track build status - stores "service:version" pairs
+declare -A SERVICE_VERSIONS
 BUILT_IMAGES=()
 FAILED_IMAGES=()
 
+# =============================================================================
+# Build function with per-service versioning
+# =============================================================================
 build_image() {
     local name=$1
     local context=$2
@@ -39,18 +63,27 @@ build_image() {
     shift 3
     local extra_args=("$@")
 
+    # Get the correct version for this service
+    local version
+    version=$(get_app_version "$name") || {
+        FAILED_IMAGES+=("$name")
+        echo "FAILED: $name (could not determine version)"
+        return 1
+    }
+
     echo ""
     echo "----------------------------------------------"
-    echo "Building: $name"
+    echo "Building: $name (version: $version)"
     echo "----------------------------------------------"
 
-    if docker build -t "${DOCKER_REPO}/${name}:${IMAGE_TAG}" \
+    if docker build -t "${DOCKER_REPO}/${name}:${version}" \
         --platform "${ARCH}" \
         -f "$dockerfile" \
         "${extra_args[@]}" \
         "$context"; then
         BUILT_IMAGES+=("$name")
-        echo "SUCCESS: $name"
+        SERVICE_VERSIONS[$name]=$version
+        echo "SUCCESS: $name:$version"
     else
         FAILED_IMAGES+=("$name")
         echo "FAILED: $name"
@@ -59,11 +92,48 @@ build_image() {
 }
 
 # =============================================================================
+# Print version manifest
+# =============================================================================
+echo ""
+echo "=============================================="
+echo "Detecting service versions from Chart.yaml files..."
+echo "=============================================="
+
+ALL_SERVICES=(
+    "frontend"
+    "assist"
+    "chalice"
+    "alerts"
+    "sourcemapreader"
+    "assist-stats"
+    "api"
+    "assets"
+    "canvases"
+    "db"
+    "ender"
+    "heuristics"
+    "http"
+    "images"
+    "integrations"
+    "sink"
+    "spot"
+    "storage"
+)
+
+echo ""
+echo "Service versions to build:"
+for svc in "${ALL_SERVICES[@]}"; do
+    ver=$(get_app_version "$svc" 2>/dev/null) || ver="NOT FOUND"
+    echo "  $svc: $ver"
+done
+echo ""
+
+# =============================================================================
 # 1. Frontend
 # =============================================================================
 echo ""
 echo "=============================================="
-echo "[1/6] Building Frontend"
+echo "[1/7] Building Frontend"
 echo "=============================================="
 build_image "frontend" "$GIT_ROOT/frontend" "$GIT_ROOT/frontend/Dockerfile"
 
@@ -72,7 +142,7 @@ build_image "frontend" "$GIT_ROOT/frontend" "$GIT_ROOT/frontend/Dockerfile"
 # =============================================================================
 echo ""
 echo "=============================================="
-echo "[2/6] Building Assist"
+echo "[2/7] Building Assist"
 echo "=============================================="
 build_image "assist" "$GIT_ROOT/assist" "$GIT_ROOT/assist/Dockerfile"
 
@@ -81,7 +151,7 @@ build_image "assist" "$GIT_ROOT/assist" "$GIT_ROOT/assist/Dockerfile"
 # =============================================================================
 echo ""
 echo "=============================================="
-echo "[3/6] Building Chalice"
+echo "[3/7] Building Chalice"
 echo "=============================================="
 build_image "chalice" "$GIT_ROOT/api" "$GIT_ROOT/api/Dockerfile" \
     --build-arg envarg=default-foss
@@ -91,7 +161,7 @@ build_image "chalice" "$GIT_ROOT/api" "$GIT_ROOT/api/Dockerfile" \
 # =============================================================================
 echo ""
 echo "=============================================="
-echo "[4/6] Building Alerts"
+echo "[4/7] Building Alerts"
 echo "=============================================="
 build_image "alerts" "$GIT_ROOT/api" "$GIT_ROOT/api/Dockerfile_alerts" \
     --build-arg envarg=default-foss
@@ -101,7 +171,7 @@ build_image "alerts" "$GIT_ROOT/api" "$GIT_ROOT/api/Dockerfile_alerts" \
 # =============================================================================
 echo ""
 echo "=============================================="
-echo "[5/6] Building Sourcemapreader"
+echo "[5/7] Building Sourcemapreader"
 echo "=============================================="
 SMR_TMP="/tmp/_smr_build_$$"
 rm -rf "$SMR_TMP" && mkdir -p "$SMR_TMP"
@@ -116,7 +186,7 @@ rm -rf "$SMR_TMP"
 # =============================================================================
 echo ""
 echo "=============================================="
-echo "[6/6] Building Assist-stats"
+echo "[6/7] Building Assist-stats"
 echo "=============================================="
 AS_TMP="/tmp/_as_build_$$"
 rm -rf "$AS_TMP" && mkdir -p "$AS_TMP"
@@ -154,17 +224,25 @@ BACKEND_SERVICES=(
 )
 
 for svc in "${BACKEND_SERVICES[@]}"; do
+    # Get the correct version for this service
+    version=$(get_app_version "$svc") || {
+        FAILED_IMAGES+=("$svc")
+        echo "FAILED: $svc (could not determine version)"
+        continue
+    }
+
     echo ""
     echo "----------------------------------------------"
-    echo "Building backend/$svc..."
+    echo "Building backend/$svc (version: $version)"
     echo "----------------------------------------------"
 
-    if docker build -t "${DOCKER_REPO}/${svc}:${IMAGE_TAG}" \
+    if docker build -t "${DOCKER_REPO}/${svc}:${version}" \
         --platform "${ARCH}" \
         --build-arg SERVICE_NAME="$svc" \
         "$GIT_ROOT/backend"; then
         BUILT_IMAGES+=("$svc")
-        echo "SUCCESS: $svc"
+        SERVICE_VERSIONS[$svc]=$version
+        echo "SUCCESS: $svc:$version"
     else
         FAILED_IMAGES+=("$svc")
         echo "FAILED: $svc"
@@ -180,7 +258,7 @@ echo "BUILD SUMMARY"
 echo "=============================================="
 echo "Successfully built: ${#BUILT_IMAGES[@]} images"
 for img in "${BUILT_IMAGES[@]}"; do
-    echo "  - $img"
+    echo "  - $img:${SERVICE_VERSIONS[$img]}"
 done
 
 if [ ${#FAILED_IMAGES[@]} -gt 0 ]; then
@@ -193,7 +271,7 @@ fi
 
 echo ""
 echo "Built images:"
-docker images | grep "${DOCKER_REPO}.*${IMAGE_TAG}" || echo "No images found matching pattern"
+docker images | grep "${DOCKER_REPO}" | head -20 || echo "No images found matching pattern"
 
 # =============================================================================
 # Push to registry
@@ -204,24 +282,15 @@ if [ "$PUSH_IMAGES" = "true" ]; then
     echo "Pushing images to registry..."
     echo "=============================================="
 
-    ALL_IMAGES=(
-        "chalice"
-        "alerts"
-        "frontend"
-        "assist"
-        "assist-stats"
-        "sourcemapreader"
-        "${BACKEND_SERVICES[@]}"
-    )
-
     PUSH_FAILED=()
-    for img in "${ALL_IMAGES[@]}"; do
-        echo "Pushing ${img}..."
-        if docker push "${DOCKER_REPO}/${img}:${IMAGE_TAG}"; then
-            echo "  Pushed: $img"
+    for img in "${BUILT_IMAGES[@]}"; do
+        version="${SERVICE_VERSIONS[$img]}"
+        echo "Pushing ${img}:${version}..."
+        if docker push "${DOCKER_REPO}/${img}:${version}"; then
+            echo "  Pushed: $img:$version"
         else
             PUSH_FAILED+=("$img")
-            echo "  FAILED to push: $img"
+            echo "  FAILED to push: $img:$version"
         fi
     done
 
@@ -251,3 +320,8 @@ echo ""
 echo "=============================================="
 echo "BUILD COMPLETE!"
 echo "=============================================="
+echo ""
+echo "Version manifest:"
+for img in "${BUILT_IMAGES[@]}"; do
+    echo "  ${DOCKER_REPO}/${img}:${SERVICE_VERSIONS[$img]}"
+done
