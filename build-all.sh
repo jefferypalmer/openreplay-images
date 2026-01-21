@@ -36,15 +36,15 @@ get_app_version() {
     local chart_file="$CHARTS_DIR/$service/Chart.yaml"
 
     if [ -f "$chart_file" ]; then
-        # Extract appVersion from Chart.yaml (handles both quoted and unquoted)
-        local version=$(grep -E "^appVersion:" "$chart_file" | sed 's/appVersion:[[:space:]]*//' | tr -d '"' | tr -d "'")
+        # Extract AppVersion from Chart.yaml (case-insensitive, handles both quoted and unquoted)
+        local version=$(grep -iE "^appVersion:" "$chart_file" | sed 's/[aA]ppVersion:[[:space:]]*//' | tr -d '"' | tr -d "'")
         if [ -n "$version" ]; then
             echo "$version"
             return 0
         fi
     fi
 
-    echo "ERROR: Could not find appVersion for $service in $chart_file" >&2
+    echo "ERROR: Could not find AppVersion for $service in $chart_file" >&2
     return 1
 }
 

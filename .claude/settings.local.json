@@ -10,7 +10,8 @@
       "Bash(gh run view:*)",
       "Bash(docker manifest inspect:*)",
       "Bash(cat:*)",
-      "Bash(grep:*)"
+      "Bash(grep:*)",
+      "Bash(git clone:*)"
     ]
   }
 }
