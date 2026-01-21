@@ -1,0 +1,51 @@
+name: Check for New OpenReplay Releases
+
+on:
+  schedule:
+    - cron: '0 */6 * * *'  # Every 6 hours
+  workflow_dispatch:  # Allow manual trigger
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Get latest OpenReplay release
+        id: upstream
+        run: |
+          LATEST=$(curl -s https://api.github.com/repos/openreplay/openreplay/releases/latest | jq -r .tag_name)
+          echo "Latest upstream release: $LATEST"
+          echo "tag=$LATEST" >> $GITHUB_OUTPUT
+
+      - name: Check if we already built this tag
+        id: check
+        run: |
+          TAG="${{ steps.upstream.outputs.tag }}"
+          # Check if image exists on Docker Hub
+          if docker manifest inspect ${{ secrets.DOCKERHUB_USERNAME }}/frontend:$TAG > /dev/null 2>&1; then
+            echo "Image already exists for $TAG"
+            echo "exists=true" >> $GITHUB_OUTPUT
+          else
+            echo "Image does not exist for $TAG - will build"
+            echo "exists=false" >> $GITHUB_OUTPUT
+          fi
+        env:
+          DOCKER_CLI_EXPERIMENTAL: enabled
+
+      - name: Trigger build for new release
+        if: steps.check.outputs.exists == 'false'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            await github.rest.actions.createWorkflowDispatch({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              workflow_id: 'build.yml',
+              ref: 'main',
+              inputs: {
+                tag: '${{ steps.upstream.outputs.tag }}'
+              }
+            })
+            console.log('Triggered build for ${{ steps.upstream.outputs.tag }}')
